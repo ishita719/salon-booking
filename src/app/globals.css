@@ -449,3 +449,41 @@ tbody tr:hover { background: #fdf9f6; }
 @media (max-width: 420px) { .nav-toggle-label { display: none; } .nav-toggle { padding: 8px 12px; font-size: 1.05rem; } .role-pill { display: none; } }
 .visit-cols { display: grid; grid-template-columns: 1fr 1fr; gap: 20px; }
 @media (max-width: 760px) { .visit-cols { grid-template-columns: 1fr; } }
+
+/* QR welcome: the second choice, "scan my skin & hair first" */
+.scan-choice {
+  display: flex; align-items: center; gap: 14px; width: 100%; text-align: left; cursor: pointer;
+  padding: 16px 18px; border-radius: 18px; font: inherit; color: var(--text);
+  background: linear-gradient(135deg, rgba(196, 140, 160, 0.14), rgba(214, 178, 120, 0.12));
+  border: 1.5px dashed color-mix(in srgb, var(--brand) 45%, transparent);
+  transition: transform .15s ease, border-color .15s ease, box-shadow .15s ease;
+}
+.scan-choice:hover:not(:disabled) { transform: translateY(-1px); border-style: solid; box-shadow: 0 8px 22px rgba(92, 42, 74, 0.12); }
+.scan-choice:disabled { opacity: .6; cursor: default; }
+.scan-choice > span:nth-child(2) { display: flex; flex-direction: column; gap: 4px; flex: 1; }
+.scan-choice strong { color: var(--brand); font-size: 1.05rem; }
+.scan-choice-icon { font-size: 1.8rem; width: 52px; height: 52px; flex: none; display: grid; place-items: center; border-radius: 50%; background: var(--surface, #fff); box-shadow: 0 2px 8px rgba(0,0,0,.06); }
+.scan-choice-arrow { color: var(--brand); font-size: 1.3rem; }
+
+/* Camera scan, step 1: choose services */
+.svc-pick-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; margin-top: 18px; }
+.svc-pick {
+  display: flex; flex-direction: column; text-align: left; padding: 0; overflow: hidden; cursor: pointer; font: inherit; color: var(--text);
+  background: var(--surface); border: 2px solid var(--line); border-radius: 18px; transition: border-color .15s, box-shadow .15s, transform .15s;
+}
+.svc-pick:hover { transform: translateY(-2px); box-shadow: 0 10px 24px rgba(92, 42, 74, 0.12); }
+.svc-pick.on { border-color: var(--brand); box-shadow: 0 0 0 3px color-mix(in srgb, var(--brand) 18%, transparent); }
+.svc-pick-photo { position: relative; display: block; height: 110px; background-size: cover; background-position: center; }
+.svc-pick-check {
+  position: absolute; top: 10px; right: 10px; width: 28px; height: 28px; border-radius: 50%; display: grid; place-items: center;
+  background: rgba(255,255,255,0.92); border: 2px solid rgba(255,255,255,0.9); color: #fff; font-weight: 700;
+}
+.svc-pick.on .svc-pick-check { background: var(--brand); border-color: #fff; }
+.svc-pick-body { display: flex; flex-direction: column; gap: 4px; padding: 12px 14px 14px; }
+.svc-pick-body strong { font-size: 1.02rem; }
+.svc-pick-body small { color: var(--muted); line-height: 1.35; }
+.svc-pick-scan { margin-top: 4px; font-size: 0.78rem; color: var(--brand); font-weight: 600; }
+@media (max-width: 380px) { .svc-pick-photo { height: 84px; } .svc-pick-body { padding: 10px 11px 12px; } }
+.svc-pick-actions { gap: 10px; }
+.svc-pick-actions.reverse { flex-direction: row-reverse; justify-content: flex-end; }
+@media (max-width: 520px) { .svc-pick-actions, .svc-pick-actions.reverse { flex-direction: column; align-items: stretch; } .svc-pick-actions.reverse { flex-direction: column-reverse; } }

@@ -1,13 +1,17 @@
-// Creates the tables in your Supabase database and adds the starter menu/team/products/offers.
+// Creates the tables in your PostgreSQL database and adds the starter menu/team/products/offers.
 // Usage:  npm run db:setup          (reads DATABASE_URL from .env)
+// On Vercel this runs automatically before every build (npm run vercel-build).
 // Safe to run again: each file in supabase/migrations runs only once, and the starter data never overwrites edits.
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import postgres from "postgres";
 
-const url = process.env.DATABASE_URL;
+// Setup changes tables, so it prefers the direct connection (Neon on Vercel adds DATABASE_URL_UNPOOLED).
+const url = process.env.DATABASE_URL_UNPOOLED || process.env.DATABASE_URL;
 if (!url) {
-  console.error("DATABASE_URL is missing. Put your Supabase connection string in .env first (see .env.example).");
+  console.error(process.env.VERCEL
+    ? "DATABASE_URL is missing. In Vercel: Storage → connect a Neon (PostgreSQL) database to this project, then redeploy."
+    : "DATABASE_URL is missing. Put your PostgreSQL connection string in .env first (see .env.example).");
   process.exit(1);
 }
 const local = /@(localhost|127\.0\.0\.1)[:/]/.test(url);

@@ -82,7 +82,7 @@ export async function getInsights(days: number) {
   const skinTypes = new Map<string, number>();
   const concerns = new Map<string, number>();
   for (const s of skins) {
-    skinTypes.set(s.skinType, (skinTypes.get(s.skinType) ?? 0) + 1);
+    if (s.skinType) skinTypes.set(s.skinType, (skinTypes.get(s.skinType) ?? 0) + 1); // "" = only hair/nails checked
     for (const c of s.concerns.split(",").filter(Boolean)) concerns.set(c, (concerns.get(c) ?? 0) + 1);
   }
 

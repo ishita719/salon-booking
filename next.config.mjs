@@ -2,9 +2,10 @@ import { initOpenNextCloudflareForDev } from "@opennextjs/cloudflare";
 import { homedir, networkInterfaces } from "node:os";
 import { join } from "node:path";
 
-// Lets `next dev` use Cloudflare bindings (the local D1 database) exactly like production.
-// Local data is kept in ~/.salon-booking-dev (same place as `npm run db:migrate:local`).
-initOpenNextCloudflareForDev({ persist: { path: join(homedir(), ".salon-booking-dev", "v3") } });
+// Local development only: lets `next dev` read .dev.vars like Cloudflare does. Skipped on Vercel and in production builds.
+if (process.env.NODE_ENV === "development" && !process.env.VERCEL) {
+  initOpenNextCloudflareForDev({ persist: { path: join(homedir(), ".salon-booking-dev", "v3") } });
+}
 
 const isDev = process.env.NODE_ENV !== "production";
 

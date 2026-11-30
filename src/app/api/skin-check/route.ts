@@ -19,14 +19,14 @@ export const POST = route(async (req) => {
   rateLimit(`skin:${user.id}:${clientIp(req)}`, 20, 60 * 60 * 1000);
   const body = (await req.json()) as { answers?: unknown } | null;
   const answers = parseAnswers(body?.answers);
-  if (!answers) throw new ApiError(400, "Please answer every question (choose at least one skin concern).");
+  if (!answers) throw new ApiError(400, "Please answer every question (choose at least one skin concern if you picked Face & skin).");
   const a = analyzeSkin(answers);
   const values = {
     answers: JSON.stringify(answers),
-    skinType: a.skinType,
-    sensitivity: a.sensitivity,
+    skinType: a.skinType ?? "", // "" = face not checked
+    sensitivity: a.sensitivity ?? "",
     concerns: a.concerns.join(","),
-    hairType: a.hairType,
+    hairType: a.hairType ?? "",
     hairConcerns: a.hairConcerns.join(","),
     updatedAt: new Date(),
   };

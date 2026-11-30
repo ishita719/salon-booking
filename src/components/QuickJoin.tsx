@@ -5,23 +5,26 @@ import { useRouter } from "next/navigation";
 import { FormEvent, useState } from "react";
 import { api } from "@/lib/client";
 
+const SCAN_PAGE = "/account/skin-check?scan=1";
+
 /** What the salon QR code opens when you aren't signed in yet: name + phone, then straight to booking. */
 export default function QuickJoin({ expired, next }: { expired?: boolean; next?: string }) {
   const router = useRouter();
   const booking = next === "/book" || next?.startsWith("/book?");
   const [form, setForm] = useState({ name: "", phone: "", email: "" });
-  const [busy, setBusy] = useState(false);
+  const [busy, setBusy] = useState<false | "book" | "scan">(false);
+  const [goal, setGoal] = useState<"book" | "scan">("book");
   const [error, setError] = useState<string | null>(
     expired ? "That login QR has expired or was already used. Log in with your name and phone below, or ask the front desk for a new QR." : null,
   );
 
   async function join(e: FormEvent) {
     e.preventDefault();
-    setBusy(true);
+    setBusy(goal);
     setError(null);
     try {
       const r = await api<{ home?: string }>("/api/auth/quick-join", { method: "POST", body: form });
-      router.push(next ?? r.home ?? "/account");
+      router.push(goal === "scan" ? SCAN_PAGE : (next ?? r.home ?? "/account"));
       router.refresh();
     } catch (err) {
       setError((err as Error).message);
@@ -49,13 +52,25 @@ export default function QuickJoin({ expired, next }: { expired?: boolean; next?:
           <div className="field">
             <label htmlFor="qj-phone">Mobile number</label>
             <input id="qj-phone" type="tel" required inputMode="tel" autoComplete="tel" placeholder="604-555-1234" value={form.phone} onChange={(e) => setForm({ ...form, phone: e.target.value })} />
+            <div className="hint">We’ll text &amp; WhatsApp your booking confirmation and a reminder the day before.</div>
           </div>
           <div className="field">
             <label htmlFor="qj-email">Email <span className="muted">(optional)</span></label>
             <input id="qj-email" type="email" autoComplete="email" maxLength={120} value={form.email} onChange={(e) => setForm({ ...form, email: e.target.value })} />
             <div className="hint">New clients only — for booking confirmations.</div>
           </div>
-          <button className="btn btn-lg btn-block" disabled={busy}>{busy ? "One moment…" : booking ? "Continue to booking →" : "Continue"}</button>
+          <button className="btn btn-lg btn-block" disabled={!!busy} onClick={() => setGoal("book")}>
+            {busy === "book" ? "One moment…" : booking ? "Continue to booking →" : "Continue"}
+          </button>
+          <div className="or-divider"><span>or</span></div>
+          <button className="scan-choice" disabled={!!busy} onClick={() => setGoal("scan")}>
+            <span className="scan-choice-icon" aria-hidden="true">📷</span>
+            <span>
+              <strong>{busy === "scan" ? "One moment…" : "Scan my skin & hair first"}</strong>
+              <span className="small muted">Your camera checks dry, oily or sensitive skin, hair and nails — then we suggest the best treatments &amp; products. Photos stay on your phone.</span>
+            </span>
+            <span aria-hidden="true" className="scan-choice-arrow">→</span>
+          </button>
         </form>
         <p className="small muted center" style={{ marginTop: 18, marginBottom: 0 }}>
           Work at the salon? <Link href="/team">Team login</Link>

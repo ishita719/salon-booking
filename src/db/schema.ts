@@ -96,6 +96,7 @@ export const appointments = pgTable(
     paidCents: integer("paid_cents").notNull().default(0),
     stripeSessionId: text("stripe_session_id"),
     paidAt: timestamp("paid_at", { withTimezone: true, mode: "date" }),
+    reminderSentAt: timestamp("reminder_sent_at", { withTimezone: true, mode: "date" }), // SMS/WhatsApp reminder sent
     createdAt: createdAt(),
     updatedAt: updatedAt(),
   },

@@ -8,6 +8,7 @@ import { bestOffer, isFirstVisit, liveOffers } from "@/lib/offers";
 import { createCheckoutSession, stripeEnabled } from "@/lib/stripe";
 import { ACTIVE_STATUSES, ALL_STATUSES, SALON } from "@/lib/config";
 import { sendEmail } from "@/lib/email";
+import { clientContact, sendToPhone, smsText } from "@/lib/messages";
 import { rateLimit } from "@/lib/rate-limit";
 import { addDays, salonNow } from "@/lib/time";
 import { bookingSchema, dateSchema } from "@/lib/validation";
@@ -163,7 +164,10 @@ export const POST = route(async (req) => {
     }
   }
 
-  const dto = serialize((await loadAppointment(db, id))!);
+  const full = (await loadAppointment(db, id))!;
+  const dto = serialize(full);
+  const contact = clientContact(full);
+  await sendToPhone(contact.phone, smsText.booked(contact.name, dto)); // SMS + WhatsApp confirmation
   if (forWho.email) {
     await sendEmail(
       forWho.email,

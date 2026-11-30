@@ -6,6 +6,7 @@ import type { SessionUser } from "@/lib/auth";
 import { amountDue, canAccess, canClientChange, FullAppointment, loadAppointment, lostRace, pickStylistForSlot, serialize, summaryText } from "@/lib/bookings";
 import { ACTIVE_STATUSES, BOOKING_RULES, SALON } from "@/lib/config";
 import { sendEmail } from "@/lib/email";
+import { clientContact, sendToPhone, smsText } from "@/lib/messages";
 import { appointmentPatchSchema } from "@/lib/validation";
 
 type Ctx = { params: Promise<{ id: string }> };
@@ -35,6 +36,7 @@ export const PATCH = route<Ctx>(async (req, { params }) => {
   const team = isTeam(user); // owner, or the stylist assigned to this booking
   const body = appointmentPatchSchema.parse(await req.json());
   const to = clientEmail(appt);
+  const phone = clientContact(appt);
   const reload = async () => serialize((await loadAppointment(db, id))!);
 
   if (body.action === "status") {
@@ -68,6 +70,7 @@ export const PATCH = route<Ctx>(async (req, { params }) => {
   if (body.action === "cancel") {
     await db.update(appointments).set({ status: "CANCELLED", cancelledAt: new Date() }).where(eq(appointments.id, id));
     const dto = await reload();
+    await sendToPhone(phone.phone, smsText.cancelled(phone.name, dto));
     if (to) await sendEmail(to.to, `Appointment cancelled — ${dto.dateLabel}`, `Hi ${to.name},\n\nYour appointment has been cancelled.\n\n${summaryText(dto)}\n\nWe hope to see you soon!`);
     return NextResponse.json({ appointment: dto });
   }
@@ -87,7 +90,7 @@ export const PATCH = route<Ctx>(async (req, { params }) => {
     excludeId: id,
     minNoticeMin: team ? 0 : undefined,
   });
-  const previous = { date: appt.date, startMin: appt.startMin, endMin: appt.endMin, stylistId: appt.stylistId, status: appt.status, rescheduleCount: appt.rescheduleCount };
+  const previous = { date: appt.date, startMin: appt.startMin, endMin: appt.endMin, stylistId: appt.stylistId, status: appt.status, rescheduleCount: appt.rescheduleCount, reminderSentAt: appt.reminderSentAt };
   await db
     .update(appointments)
     .set({
@@ -97,6 +100,7 @@ export const PATCH = route<Ctx>(async (req, { params }) => {
       stylistId,
       status: "BOOKED",
       rescheduleCount: team ? appt.rescheduleCount : appt.rescheduleCount + 1,
+      reminderSentAt: null, // new time → a new reminder
     })
     .where(eq(appointments.id, id));
   // If someone grabbed the slot at the same moment, put the appointment back where it was.
@@ -105,6 +109,7 @@ export const PATCH = route<Ctx>(async (req, { params }) => {
     throw new ApiError(409, "Sorry, that time was just taken. Please pick another.");
   }
   const dto = await reload();
+  await sendToPhone(phone.phone, smsText.rescheduled(phone.name, dto));
   if (to) await sendEmail(to.to, `Appointment rescheduled — ${dto.dateLabel}`, `Hi ${to.name},\n\nYour appointment has been moved.\n\n${summaryText(dto)}`);
   return NextResponse.json({ appointment: dto });
 });

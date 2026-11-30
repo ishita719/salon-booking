@@ -223,3 +223,34 @@ src/
   components/          UI (forms, boards, cards, icons)
 tests/                 unit tests
 ```
+
+## Text & WhatsApp messages
+
+When a client books, reschedules or cancels, they get a message by **SMS and WhatsApp** on the mobile number they gave,
+and a **reminder about 24 hours before** the visit (one per booking; a new one after a reschedule). Emails still go out as before.
+
+- **Without Twilio settings** (local development) the messages are printed in the terminal running `npm run dev`,
+  so you can see exactly what the client would get. The dev server checks for due reminders every 5 minutes.
+- **Real messages:** create a Twilio account, then fill in `TWILIO_ACCOUNT_SID`, `TWILIO_AUTH_TOKEN`, `TWILIO_SMS_FROM`
+  and `TWILIO_WHATSAPP_FROM` in `.env` / `.dev.vars` (and as Cloudflare secrets for the live site).
+- **WhatsApp:** for testing, use the Twilio WhatsApp Sandbox — each test phone first sends the sandbox's "join …" message.
+  For real clients, the salon needs an approved WhatsApp Business sender; WhatsApp only lets businesses start a chat
+  with Meta-approved message templates, so the reminder wording must be submitted as a template.
+- **Live site:** set the `CRON_SECRET` secret. Cloudflare runs the reminder check every 15 minutes (`triggers` in `wrangler.jsonc`,
+  handled in `custom-worker.ts`).
+- Phone numbers are read as Canadian/US numbers unless they start with `+` and a country code.
+
+## Deploy on Vercel
+
+1. **vercel.com → Add New → Project →** import the GitHub repo `salon-booking` (framework: Next.js — detected automatically).
+2. **Storage → Create → Neon (Postgres)**, connect it to this project. This adds `DATABASE_URL` and `DATABASE_URL_UNPOOLED`.
+3. **Settings → Environment Variables** — add:
+   - `AUTH_SECRET` — long random string (see `.env.example`)
+   - `SETUP_CODE` — the code for creating the first owner account at `/team/setup`
+   - `CRON_SECRET` — long random string (turns on the daily reminder job)
+   - optional: `RESEND_API_KEY`, `EMAIL_FROM`, `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET`, `TWILIO_*`
+4. **Deployments → Redeploy.** Each build first runs `scripts/db-setup.mjs`, which creates/updates the tables and adds the
+   starter menu (safe to repeat). Then open `/team/setup` on the live site to create the owner account.
+
+Every push to `main` deploys automatically. Reminders: Vercel's free plan runs the job once a day (5 pm Vancouver) and texts
+everyone booked for the next day. The QR code automatically uses the live site's address.

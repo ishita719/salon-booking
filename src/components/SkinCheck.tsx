@@ -4,16 +4,24 @@ import Link from "next/link";
 import { useState } from "react";
 import { api } from "@/lib/client";
 import ScanStudio from "@/components/ScanStudio";
+import ServicePicker, { areasFor, idsForAreas } from "@/components/ServicePicker";
 import type { Recommendations } from "@/lib/recommend";
-import type { ScanResult, SuggestedAnswers } from "@/lib/scan";
-import { QUESTIONS, SkinAnswers } from "@/lib/skin";
+import type { ScanKind, ScanResult, SuggestedAnswers } from "@/lib/scan";
+import { ALL_AREAS, Area, questionsFor, SkinAnswers } from "@/lib/skin";
+
+const SCAN_KIND: Record<Area, ScanKind> = { face: "face", hair: "hair", nails: "hands" };
 
 type Draft = Partial<Record<keyof SkinAnswers, string | string[]>>;
 
 /** The online skin, hair & nails check: optional camera scan → short quiz (pre-filled by the scan) → personal profile with matched treatments, products and offers. */
-export default function SkinCheck({ initial }: { initial: Recommendations }) {
+export default function SkinCheck({ initial, startScan = false }: { initial: Recommendations; startScan?: boolean }) {
   const [data, setData] = useState<Recommendations>(initial);
-  const [mode, setMode] = useState<"intro" | "scan" | "quiz" | "result">(initial.hasProfile ? "result" : "intro");
+  const [mode, setMode] = useState<"intro" | "pick" | "scan" | "quiz" | "result">(startScan ? "pick" : initial.hasProfile ? "result" : "intro");
+  const savedAreas = ((initial.answers as { areas?: Area[] } | null)?.areas ?? null) as Area[] | null;
+  const [pickedIds, setPickedIds] = useState<string[]>(savedAreas ? idsForAreas(savedAreas) : []);
+  const [areas, setAreas] = useState<Area[]>(savedAreas ?? ALL_AREAS);
+  const [preferScan, setPreferScan] = useState(true);
+  const QUESTIONS = questionsFor(areas);
   const [step, setStep] = useState(0);
   const [draft, setDraft] = useState<Draft>((initial.answers as Draft) ?? {});
   const [busy, setBusy] = useState(false);
@@ -21,7 +29,7 @@ export default function SkinCheck({ initial }: { initial: Recommendations }) {
   const [suggested, setSuggested] = useState<SuggestedAnswers>({});
   const [scans, setScans] = useState<ScanResult[]>([]);
 
-  const q = QUESTIONS[step];
+  const q = QUESTIONS[Math.min(step, QUESTIONS.length - 1)];
   const value = draft[q.id];
   const answered = q.multi ? (Array.isArray(value) && value.length > 0) || !!q.optional : typeof value === "string";
   const top = () => window.scrollTo({ top: 0 });
@@ -50,7 +58,9 @@ export default function SkinCheck({ initial }: { initial: Recommendations }) {
     setBusy(true);
     setError(null);
     try {
-      const answers = { ...draft, hairConcerns: draft.hairConcerns ?? [], nailConcerns: draft.nailConcerns ?? [] };
+      // Only send the answers for the chosen areas.
+      const answers: Record<string, unknown> = { areas, hairConcerns: [], nailConcerns: [] };
+      for (const question of QUESTIONS) if (draft[question.id] !== undefined) answers[question.id] = draft[question.id];
       setData(await api<Recommendations>("/api/skin-check", { method: "POST", body: { answers } }));
       setMode("result");
       window.scrollTo({ top: 0, behavior: "smooth" });
@@ -73,14 +83,36 @@ export default function SkinCheck({ initial }: { initial: Recommendations }) {
           <span className="tag">✦ Personal offers</span>
         </div>
         <div className="row">
-          <button className="btn btn-lg" onClick={() => { setMode("scan"); top(); }}>📷 Start with a camera scan</button>
-          <button className="btn btn-lg btn-ghost" onClick={() => { setMode("quiz"); top(); }}>Answer questions only</button>
+          <button className="btn btn-lg" onClick={() => { setPreferScan(true); setMode("pick"); top(); }}>📷 Start with a camera scan</button>
+          <button className="btn btn-lg btn-ghost" onClick={() => { setPreferScan(false); setMode("pick"); top(); }}>Answer questions only</button>
         </div>
         <p className="small muted" style={{ marginTop: 18, marginBottom: 0 }}>This is a guide, not a medical diagnosis. Your stylist confirms everything with a quick skin check at your visit.</p>
       </div>
     );
 
-  if (mode === "scan") return <ScanStudio onContinue={fromScan} onSkip={() => { setMode("quiz"); top(); }} />;
+  function choose(ids: string[], next: "scan" | "quiz") {
+    setPickedIds(ids);
+    setAreas(areasFor(ids));
+    setSuggested({});
+    setScans([]);
+    setStep(0);
+    setMode(next);
+    top();
+  }
+
+  if (mode === "pick")
+    return (
+      <ServicePicker
+        initial={pickedIds}
+        preferScan={preferScan}
+        onScan={(ids) => choose(ids, "scan")}
+        onQuiz={(ids) => choose(ids, "quiz")}
+        onExit={() => setMode(data.hasProfile ? "result" : "intro")}
+      />
+    );
+
+  if (mode === "scan")
+    return <ScanStudio kinds={areas.map((a) => SCAN_KIND[a])} onContinue={fromScan} onSkip={() => { setMode("quiz"); top(); }} onBack={() => { setMode("pick"); top(); }} />;
 
   if (mode === "quiz")
     return (
@@ -109,7 +141,7 @@ export default function SkinCheck({ initial }: { initial: Recommendations }) {
         </div>
         {error && <div className="alert alert-error" style={{ marginTop: 16 }}>{error}</div>}
         <div className="spread" style={{ marginTop: 26 }}>
-          <button className="btn btn-ghost" disabled={step === 0} onClick={() => setStep(step - 1)}>← Back</button>
+          <button className="btn btn-ghost" onClick={() => (step === 0 ? setMode("pick") : setStep(step - 1))}>← Back</button>
           {step < QUESTIONS.length - 1 ? (
             <button className="btn" disabled={!answered} onClick={() => setStep(step + 1)}>Next →</button>
           ) : (
@@ -125,20 +157,20 @@ export default function SkinCheck({ initial }: { initial: Recommendations }) {
       <section className="result-hero">
         <div className="spread" style={{ alignItems: "flex-start" }}>
           <div style={{ maxWidth: 680 }}>
-            <div className="eyebrow">Your skin profile</div>
+            <div className="eyebrow">Your {a.areas.length === 1 ? (a.areas[0] === "face" ? "skin" : a.areas[0] === "hair" ? "hair" : "hands & nails") : "beauty"} profile</div>
             <h1 style={{ fontSize: "2.2rem" }}>{a.headline}</h1>
             <p className="lead" style={{ color: "var(--text)" }}>{a.summary}</p>
             <div className="tags">
-              <span className="tag">Skin: {a.skinType}</span>
-              <span className="tag">Sensitivity: {a.sensitivity}</span>
+              {a.skinType && <span className="tag">Skin: {a.skinType}</span>}
+              {a.sensitivity && <span className="tag">Sensitivity: {a.sensitivity}</span>}
               {a.concernLabels.map((c) => <span key={c} className="tag tag-gold">{c}</span>)}
-              <span className="tag">Hair: {a.hairType}</span>
+              {a.hairType && <span className="tag">Hair: {a.hairType}</span>}
               {a.hairConcernLabels.map((c) => <span key={c} className="tag tag-gold">{c}</span>)}
               {a.nailLabels.map((c) => <span key={c} className="tag tag-gold">💅 {c}</span>)}
             </div>
           </div>
           <div className="row">
-            <button className="btn btn-ghost btn-sm" onClick={() => { setMode("scan"); top(); }}>📷 Scan again</button>
+            <button className="btn btn-ghost btn-sm" onClick={() => { setPreferScan(true); setMode("pick"); top(); }}>📷 New check</button>
             <button className="btn btn-ghost btn-sm" onClick={() => { setStep(0); setMode("quiz"); top(); }}>Edit answers</button>
             <Link href="/book" className="btn btn-sm">Book a treatment</Link>
           </div>
@@ -165,7 +197,7 @@ export default function SkinCheck({ initial }: { initial: Recommendations }) {
       <section>
         <h2>Treatments we recommend</h2>
         {data.services.length === 0 ? (
-          <p className="muted">Your skin sounds happy! A Signature Facial every 6–8 weeks will keep it that way.</p>
+          <p className="muted">You&apos;re in great shape! Ask us about a regular maintenance visit.</p>
         ) : (
           <div className="grid">
             {data.services.map((s, i) => (
@@ -192,10 +224,12 @@ export default function SkinCheck({ initial }: { initial: Recommendations }) {
       </section>
 
       <section className="card">
-        <h2 style={{ fontSize: "1.5rem" }}>Your daily routine</h2>
+        <h2 style={{ fontSize: "1.5rem" }}>Your {a.areas.length === 1 && a.areas[0] !== "face" ? "care" : "daily"} routine</h2>
         <div className="routine">
-          <div><strong>☀ Morning</strong><ol>{a.routine.am.map((x) => <li key={x}>{x}</li>)}</ol></div>
-          <div><strong>☾ Evening</strong><ol>{a.routine.pm.map((x) => <li key={x}>{x}</li>)}</ol></div>
+          {a.routine.am.length > 0 && <div><strong>☀ Morning skin</strong><ol>{a.routine.am.map((x) => <li key={x}>{x}</li>)}</ol></div>}
+          {a.routine.pm.length > 0 && <div><strong>☾ Evening skin</strong><ol>{a.routine.pm.map((x) => <li key={x}>{x}</li>)}</ol></div>}
+          {a.routine.hair.length > 0 && <div><strong>💇 Hair care</strong><ol>{a.routine.hair.map((x) => <li key={x}>{x}</li>)}</ol></div>}
+          {a.routine.nails.length > 0 && <div><strong>💅 Hands &amp; nails</strong><ol>{a.routine.nails.map((x) => <li key={x}>{x}</li>)}</ol></div>}
           {a.routine.weekly.length > 0 && <div><strong>✦ Weekly</strong><ol>{a.routine.weekly.map((x) => <li key={x}>{x}</li>)}</ol></div>}
         </div>
         {a.tips.length > 0 && (
@@ -205,8 +239,8 @@ export default function SkinCheck({ initial }: { initial: Recommendations }) {
         )}
       </section>
 
-      <section>
-        <div className="spread"><h2>Products for your skin, hair &amp; nails</h2><Link href="/account/products" className="small">All products →</Link></div>
+      {data.products.length > 0 && <section>
+        <div className="spread"><h2>Products for you</h2><Link href="/account/products" className="small">All products →</Link></div>
         <div className="grid">
           {data.products.map((p) => (
             <div key={p.id} className="card">
@@ -220,7 +254,7 @@ export default function SkinCheck({ initial }: { initial: Recommendations }) {
           ))}
         </div>
         <p className="small muted">Ask your stylist for these at your visit — they&apos;ll confirm what suits you.</p>
-      </section>
+      </section>}
 
       {data.offers.length > 0 && (
         <section>

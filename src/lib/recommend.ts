@@ -3,8 +3,14 @@
 import { eq } from "drizzle-orm";
 import { DB, schema } from "@/db";
 import { bestOffer, isFirstVisit, liveOffers, offerAppliesTo, offerLabel } from "./offers";
-import { analyzeSkin, parseAnswers, rankItems, SkinAnalysis, TARGETS } from "./skin";
+import { Area, AREA_LABEL, analyzeSkin, areasOfCategory, parseAnswers, rankItems, SkinAnalysis, TARGETS } from "./skin";
 import { formatDuration, formatMoney } from "./time";
+
+const MAIN_CATEGORY: Record<Area, RegExp> = { face: /^(skin|facials?)$/i, hair: /^hair$/i, nails: /^nails?$/i };
+/** Higher = better "regular care" pick for an area when nothing specific matched. */
+function mainScore(s: { category: string; targets: string }, area: Area) {
+  return (MAIN_CATEGORY[area].test(s.category.trim()) ? 2 : 0) + (/strong|event/.test(s.targets) ? 0 : 1);
+}
 
 export async function getRecommendations(db: DB, userId: string) {
   const row = await db.query.skinProfiles.findFirst({ where: eq(schema.skinProfiles.userId, userId) });
@@ -18,8 +24,24 @@ export async function getRecommendations(db: DB, userId: string) {
     isFirstVisit(db, userId),
   ]);
 
+  // Only suggest things for the areas the client chose (e.g. Face only → no hair or nail services).
+  const inAreas = (category: string) => !analysis || areasOfCategory(category).some((a) => analysis.areas.includes(a));
+  const myServices = services.filter((s) => inAreas(s.category));
+  let ranked = analysis ? rankItems(myServices, analysis, 6) : [];
+  // Every chosen area gets at least one service, even with no concerns (e.g. straight, healthy hair → a cut & style).
+  if (analysis) {
+    for (const area of analysis.areas) {
+      if (ranked.some((r) => areasOfCategory(r.item.category).includes(area))) continue;
+      const fallback = myServices
+        .filter((s) => areasOfCategory(s.category).length === 1 && areasOfCategory(s.category)[0] === area)
+        // The everyday service first: the area's main category (Hair / Skin / Nails), general (no special targets), then the fuller one.
+        .sort((a, b) => mainScore(b, area) - mainScore(a, area) || b.priceCents - a.priceCents)[0];
+      if (fallback) ranked = [...ranked.slice(0, 5), { item: fallback, score: 0.5, reasons: [`Regular ${AREA_LABEL[area as Area].toLowerCase()} care`] }];
+    }
+  }
+
   const recServices = analysis
-    ? rankItems(services, analysis, 6).map(({ item: s, reasons, score }) => {
+    ? ranked.map(({ item: s, reasons, score }) => {
         const best = bestOffer(offers, [s], firstVisit);
         return {
           id: s.id,
@@ -36,9 +58,9 @@ export async function getRecommendations(db: DB, userId: string) {
       })
     : [];
 
-  let recProducts = analysis ? rankItems(products, analysis, 8) : [];
-  // Sunscreen is part of every routine — make sure it's in the list.
-  const spf = products.find((p) => p.targets.includes(analysis?.skinType ?? "~") && p.category.toLowerCase().includes("sun"));
+  let recProducts = analysis ? rankItems(products.filter((p) => inAreas(p.category)), analysis, 8) : [];
+  // Sunscreen is part of every skin routine — make sure it's in the list when the face was checked.
+  const spf = !analysis?.skinType ? undefined : products.find((p) => p.targets.includes(analysis?.skinType ?? "~") && p.category.toLowerCase().includes("sun"));
   if (analysis && spf && !recProducts.some((r) => r.item.id === spf.id)) recProducts = [...recProducts.slice(0, 7), { item: spf, score: 1, reasons: ["Daily protection"] }];
 
   const recIds = new Set(recServices.map((s) => s.id));

@@ -31,8 +31,24 @@ export const TARGETS = {
 export type Target = keyof typeof TARGETS;
 export const TARGET_KEYS = Object.keys(TARGETS) as Target[];
 
+/** The parts of the body a client can ask for help with. Questions, analysis and picks follow the chosen ones. */
+export type Area = "face" | "hair" | "nails";
+export const ALL_AREAS: Area[] = ["face", "hair", "nails"];
+export const AREA_LABEL: Record<Area, string> = { face: "Face & skin", hair: "Hair & scalp", nails: "Hands & nails" };
+
+/** Which areas a service or product category belongs to (owner-added categories we don't recognise count for all). */
+export function areasOfCategory(category: string): Area[] {
+  const c = category.toLowerCase();
+  if (/bridal|event|wedding/.test(c)) return ["face", "hair"];
+  if (/nail|hand|mani|pedi/.test(c)) return ["nails"];
+  if (/hair|colou?r|treatment|scalp|cut|styl|blow/.test(c)) return ["hair"];
+  if (/skin|facial|face|cleans|serum|moistur|sun|toner|mask|eye|lip|brow|lash|makeup|wax/.test(c)) return ["face"];
+  return [...ALL_AREAS];
+}
+
 export interface Question {
   id: keyof SkinAnswers;
+  area?: Area; // only asked when the client chose this area; no area = asked to everyone
   title: string;
   help?: string;
   multi?: boolean;
@@ -57,6 +73,7 @@ export interface SkinAnswers {
 export const QUESTIONS: Question[] = [
   {
     id: "skinFeel",
+    area: "face",
     title: "By midday, how does your skin usually feel?",
     help: "Think of a normal day without makeup.",
     options: [
@@ -68,6 +85,7 @@ export const QUESTIONS: Question[] = [
   },
   {
     id: "pores",
+    area: "face",
     title: "How do your pores look?",
     options: [
       { value: "large", label: "Large and visible on most of my face" },
@@ -77,6 +95,7 @@ export const QUESTIONS: Question[] = [
   },
   {
     id: "reactivity",
+    area: "face",
     title: "Does your skin react to new products (stinging, redness, itching)?",
     options: [
       { value: "often", label: "Often — my skin is easily irritated" },
@@ -86,6 +105,7 @@ export const QUESTIONS: Question[] = [
   },
   {
     id: "concerns",
+    area: "face",
     title: "What would you most like to improve?",
     help: "Choose up to 3.",
     multi: true,
@@ -101,6 +121,7 @@ export const QUESTIONS: Question[] = [
   },
   {
     id: "age",
+    area: "face",
     title: "Your age range",
     help: "Skin needs change with age — this helps us fine-tune your routine.",
     options: [
@@ -112,6 +133,7 @@ export const QUESTIONS: Question[] = [
   },
   {
     id: "sun",
+    area: "face",
     title: "How often do you wear sunscreen?",
     options: [
       { value: "daily", label: "Every day" },
@@ -121,6 +143,7 @@ export const QUESTIONS: Question[] = [
   },
   {
     id: "hairType",
+    area: "hair",
     title: "Your natural hair type",
     options: [
       { value: "straight", label: "Straight" },
@@ -131,6 +154,7 @@ export const QUESTIONS: Question[] = [
   },
   {
     id: "hairConcerns",
+    area: "hair",
     title: "Any hair or scalp concerns?",
     help: "Choose any that apply (or none).",
     multi: true,
@@ -146,6 +170,7 @@ export const QUESTIONS: Question[] = [
   },
   {
     id: "nailConcerns",
+    area: "nails",
     title: "Hands & nails",
     help: "Choose any that apply (or none).",
     multi: true,
@@ -170,12 +195,23 @@ export const QUESTIONS: Question[] = [
   },
 ];
 
+/** Saved answers: only the questions for the areas the client chose. */
+export type SavedAnswers = Partial<SkinAnswers> & Pick<SkinAnswers, "goal" | "hairConcerns" | "nailConcerns"> & { areas: Area[] };
+
+/** The questions for the chosen areas, in order. */
+export function questionsFor(areas: readonly Area[]): Question[] {
+  return QUESTIONS.filter((q) => !q.area || areas.includes(q.area));
+}
+
 /** Checks answers coming from the browser against the allowed options. Returns null if invalid. */
-export function parseAnswers(raw: unknown): SkinAnswers | null {
+export function parseAnswers(raw: unknown): SavedAnswers | null {
   if (!raw || typeof raw !== "object") return null;
   const r = raw as Record<string, unknown>;
-  const out: Record<string, unknown> = {};
-  for (const q of QUESTIONS) {
+  // Checks saved before areas existed covered everything.
+  const areas = Array.isArray(r.areas) ? ALL_AREAS.filter((a) => (r.areas as unknown[]).includes(a)) : [...ALL_AREAS];
+  if (!areas.length) return null;
+  const out: Record<string, unknown> = { areas, hairConcerns: [], nailConcerns: [] };
+  for (const q of questionsFor(areas)) {
     const allowed = q.options.map((o) => o.value);
     const v = r[q.id];
     if (q.multi) {
@@ -192,72 +228,121 @@ export function parseAnswers(raw: unknown): SkinAnswers | null {
       out[q.id] = v;
     }
   }
-  return out as unknown as SkinAnswers;
+  return out as unknown as SavedAnswers;
 }
 
 export interface SkinAnalysis {
-  skinType: "oily" | "combination" | "dry" | "normal";
-  sensitivity: "high" | "medium" | "low";
+  areas: Area[];
+  skinType: "oily" | "combination" | "dry" | "normal" | null; // null when the face wasn't checked
+  sensitivity: "high" | "medium" | "low" | null;
   concerns: Target[];
-  hairType: string;
+  hairType: string | null;
   hairConcerns: Target[];
   nailLabels: string[]; // hands & nails answers, as readable labels
   needs: Target[]; // everything we try to match services/products against
   headline: string;
   summary: string;
-  routine: { am: string[]; pm: string[]; weekly: string[] };
+  routine: { am: string[]; pm: string[]; hair: string[]; nails: string[]; weekly: string[] };
   tips: string[];
 }
 
 const NAIL_LABEL = { brittle: "Brittle nails", cuticles: "Dry cuticles", dryhands: "Dry hands", art: "Manicure / nail art" } as const;
 const SKIN_LABEL = { oily: "oily", combination: "combination", dry: "dry", normal: "balanced (normal)" };
 
-export function analyzeSkin(a: SkinAnswers): SkinAnalysis {
-  const skinType = a.skinFeel;
-  const sensitivity = a.reactivity === "often" ? "high" : a.reactivity === "sometimes" ? "medium" : "low";
-  const concerns = new Set<Target>(a.concerns);
-  if (a.pores === "large" || (a.pores === "nose" && (skinType === "oily" || skinType === "combination"))) concerns.add("pores");
-  if (skinType === "dry") concerns.add("dehydration");
-  if ((a.age === "35to44" || a.age === "45plus") && a.sun !== "daily") concerns.add("aging");
-  if (a.reactivity === "often") concerns.add("redness");
+const HAIR_LABEL = { straight: "straight", wavy: "wavy", curly: "curly", coily: "coily / afro-textured" } as const;
 
-  const hairConcerns = new Set<Target>(a.hairConcerns);
-  if (a.hairType === "curly" || a.hairType === "coily") hairConcerns.add("curly");
+export function analyzeSkin(a: SavedAnswers): SkinAnalysis {
+  const face = a.areas.includes("face") && !!a.skinFeel;
+  const hair = a.areas.includes("hair") && !!a.hairType;
+  const nailsOn = a.areas.includes("nails");
 
-  const nails = a.nailConcerns ?? [];
-  const needs = new Set<Target>([skinType, ...concerns, ...hairConcerns]);
-  if (nails.length) needs.add("nails");
+  // ---- face & skin
+  const skinType = face ? a.skinFeel! : null;
+  const sensitivity = !face ? null : a.reactivity === "often" ? "high" : a.reactivity === "sometimes" ? "medium" : "low";
+  const concerns = new Set<Target>(face ? (a.concerns ?? []) : []);
+  if (face) {
+    if (a.pores === "large" || (a.pores === "nose" && (skinType === "oily" || skinType === "combination"))) concerns.add("pores");
+    if (skinType === "dry") concerns.add("dehydration");
+    if ((a.age === "35to44" || a.age === "45plus") && a.sun !== "daily") concerns.add("aging");
+    if (a.reactivity === "often") concerns.add("redness");
+  }
+
+  // ---- hair
+  const hairConcerns = new Set<Target>(hair ? a.hairConcerns : []);
+  if (hair && (a.hairType === "curly" || a.hairType === "coily")) hairConcerns.add("curly");
+
+  // ---- hands & nails
+  const nails = nailsOn ? (a.nailConcerns ?? []) : [];
+
+  const needs = new Set<Target>([...(skinType ? [skinType] : []), ...concerns, ...hairConcerns]);
+  if (nailsOn) needs.add("nails");
   if (sensitivity === "high") needs.add("sensitive");
   if (a.goal === "event") needs.add("event");
 
+  // ---- headline + summary (only about what was checked)
   const top = [...concerns].slice(0, 2).map((c) => TARGETS[c].toLowerCase());
-  const headline = `${sensitivity === "high" ? "Sensitive, " : ""}${SKIN_LABEL[skinType]} skin${top.length ? ` focused on ${top.join(" & ")}` : ""}`;
+  const hairTop = [...hairConcerns].filter((c) => c !== "curly").slice(0, 2).map((c) => TARGETS[c].toLowerCase());
+  let headline: string;
+  if (face) headline = `${sensitivity === "high" ? "Sensitive, " : ""}${SKIN_LABEL[skinType!]} skin${top.length ? ` focused on ${top.join(" & ")}` : ""}`;
+  else if (hair) headline = `${HAIR_LABEL[a.hairType!]} hair${hairTop.length ? ` — focus on ${hairTop.join(" & ")}` : ""}`;
+  else headline = nails.length ? `Hands & nails: ${nails.map((n) => NAIL_LABEL[n].toLowerCase()).slice(0, 2).join(" & ")}` : "Healthy hands & nails";
 
-  const cleanser = skinType === "oily" || skinType === "combination" ? (sensitivity === "high" ? "a gentle gel cleanser" : "a clarifying gel cleanser") : "a creamy, non-foaming cleanser";
-  const moisturiser = skinType === "oily" ? "an oil-free gel moisturiser" : skinType === "dry" ? "a rich barrier cream" : "a light lotion";
-  const am = [`Cleanse with ${cleanser}`];
-  if (concerns.has("pigmentation") || concerns.has("dullness")) am.push(sensitivity === "high" ? "Hydrating serum (introduce vitamin C slowly)" : "Vitamin C serum for brightness");
-  else if (concerns.has("acne") || concerns.has("pores")) am.push("Niacinamide serum to balance oil");
-  else am.push("Hyaluronic serum for hydration");
-  am.push(`Finish with ${moisturiser}`, "Mineral SPF 30–50, every day — even when it's cloudy");
+  const summary: string[] = [];
+  if (face) {
+    summary.push(`Your answers point to ${SKIN_LABEL[skinType!]} skin with ${sensitivity} sensitivity.`);
+    if (concerns.size) summary.push(`We'll focus on ${[...concerns].map((c) => TARGETS[c].toLowerCase()).join(", ")}.`);
+  }
+  if (hair) summary.push(`Your hair is ${HAIR_LABEL[a.hairType!]}${hairTop.length ? `, and we'll help with ${hairTop.join(" and ")}` : ""}.`);
+  if (nailsOn) summary.push(nails.length ? `For your hands & nails: ${nails.map((n) => NAIL_LABEL[n].toLowerCase()).join(", ")}.` : "Your hands & nails look after themselves — a regular manicure keeps them that way.");
+  summary.push("Your stylist will confirm this in person at your visit.");
 
-  const pm = [`Cleanse with ${cleanser} (double-cleanse if you wore SPF or makeup)`];
-  if (concerns.has("aging") || concerns.has("pigmentation")) pm.push(sensitivity === "high" ? "Calming serum; ask us before starting retinoids" : "Gentle retinal 2–3 nights a week, building up slowly");
-  else if (concerns.has("acne")) pm.push("Niacinamide or a light salicylic treatment on breakout areas");
-  else pm.push("Hydrating serum");
-  pm.push(skinType === "dry" || concerns.has("dehydration") ? "Rich barrier cream" : moisturiser.replace(/^an? /, "A "));
+  // ---- routine
+  const am: string[] = [];
+  const pm: string[] = [];
+  if (face) {
+    const cleanser = skinType === "oily" || skinType === "combination" ? (sensitivity === "high" ? "a gentle gel cleanser" : "a clarifying gel cleanser") : "a creamy, non-foaming cleanser";
+    const moisturiser = skinType === "oily" ? "an oil-free gel moisturiser" : skinType === "dry" ? "a rich barrier cream" : "a light lotion";
+    am.push(`Cleanse with ${cleanser}`);
+    if (concerns.has("pigmentation") || concerns.has("dullness")) am.push(sensitivity === "high" ? "Hydrating serum (introduce vitamin C slowly)" : "Vitamin C serum for brightness");
+    else if (concerns.has("acne") || concerns.has("pores")) am.push("Niacinamide serum to balance oil");
+    else am.push("Hyaluronic serum for hydration");
+    am.push(`Finish with ${moisturiser}`, "Mineral SPF 30–50, every day — even when it's cloudy");
+
+    pm.push(`Cleanse with ${cleanser} (double-cleanse if you wore SPF or makeup)`);
+    if (concerns.has("aging") || concerns.has("pigmentation")) pm.push(sensitivity === "high" ? "Calming serum; ask us before starting retinoids" : "Gentle retinal 2–3 nights a week, building up slowly");
+    else if (concerns.has("acne")) pm.push("Niacinamide or a light salicylic treatment on breakout areas");
+    else pm.push("Hydrating serum");
+    pm.push(skinType === "dry" || concerns.has("dehydration") ? "Rich barrier cream" : moisturiser.replace(/^an? /, "A "));
+  }
+
+  const hairCare: string[] = [];
+  if (hair) {
+    hairCare.push(hairConcerns.has("scalp") ? "Wash with a clarifying scalp shampoo, massaging the scalp for 2 minutes" : hairConcerns.has("color") ? "Wash with a sulphate-free, colour-safe shampoo 2–3 times a week" : "Wash 2–3 times a week with a gentle shampoo and conditioner");
+    if (hairConcerns.has("curly")) hairCare.push("Leave-in conditioner and curl cream on soaking-wet hair; scrunch, then diffuse or air-dry");
+    if (hairConcerns.has("frizz")) hairCare.push("A drop or two of hair oil on mid-lengths and ends");
+    if (hairConcerns.has("damage") || hairConcerns.has("color")) hairCare.push("Heat protectant every time you blow-dry or straighten");
+    if (hairConcerns.has("thinning")) hairCare.push("Loose hairstyles and a satin pillowcase to reduce breakage");
+    if (hairCare.length === 1) hairCare.push("A trim every 8–10 weeks keeps ends healthy");
+  }
+
+  const nailCare: string[] = [];
+  if (nailsOn) {
+    nailCare.push("Hand cream after every hand wash");
+    if (nails.includes("cuticles") || nails.includes("brittle")) nailCare.push("Cuticle oil every night; file nails in one direction");
+    if (nails.includes("dryhands")) nailCare.push("Overnight hand mask: rich hand cream under cotton gloves");
+    if (nails.includes("art")) nailCare.push("Top coat every 2–3 days keeps polish and nail art glossy longer");
+  }
 
   const weekly: string[] = [];
-  if (sensitivity !== "high" && (skinType === "oily" || concerns.has("pores"))) weekly.push("Clay mask once a week");
-  if (sensitivity !== "high" && concerns.has("dullness")) weekly.push("Gentle exfoliation once a week");
-  if (skinType === "dry" || concerns.has("dehydration")) weekly.push("Overnight hydrating mask 1–2 times a week");
+  if (face && sensitivity !== "high" && (skinType === "oily" || concerns.has("pores"))) weekly.push("Clay mask once a week");
+  if (face && sensitivity !== "high" && concerns.has("dullness")) weekly.push("Gentle exfoliation once a week");
+  if (face && (skinType === "dry" || concerns.has("dehydration"))) weekly.push("Overnight hydrating mask 1–2 times a week");
   if (hairConcerns.has("damage") || hairConcerns.has("color") || hairConcerns.has("frizz")) weekly.push("Bond-repair or deep-conditioning hair mask");
   if (hairConcerns.has("scalp") || hairConcerns.has("thinning")) weekly.push("Scalp scrub or massage to boost circulation");
-  if (nails.includes("cuticles") || nails.includes("brittle")) weekly.push("Cuticle oil every night; file nails in one direction");
-  if (nails.includes("dryhands")) weekly.push("Overnight hand mask: rich hand cream under cotton gloves");
+  if (nailsOn) weekly.push("Push back cuticles gently after a warm soak");
 
   const tips: string[] = [];
-  if (a.sun !== "daily") tips.push("Daily sunscreen is the single biggest thing you can do for dark spots and fine lines.");
+  if (face && a.sun !== "daily") tips.push("Daily sunscreen is the single biggest thing you can do for dark spots and fine lines.");
   if (sensitivity === "high") tips.push("Patch-test new products on your jaw for 48 hours, and introduce one new product at a time.");
   if (concerns.has("acne")) tips.push("Avoid picking — and change pillowcases twice a week.");
   if (skinType === "dry") tips.push("Apply moisturiser on slightly damp skin to lock hydration in.");
@@ -266,19 +351,17 @@ export function analyzeSkin(a: SkinAnswers): SkinAnalysis {
   if (nails.includes("brittle")) tips.push("Wear gloves for dishes and cleaning — water and detergent make nails peel.");
 
   return {
+    areas: a.areas,
     skinType,
     sensitivity,
     concerns: [...concerns],
-    hairType: a.hairType,
+    hairType: hair ? a.hairType! : null,
     hairConcerns: [...hairConcerns],
     nailLabels: nails.map((n) => NAIL_LABEL[n]),
     needs: [...needs],
     headline: headline.charAt(0).toUpperCase() + headline.slice(1),
-    summary:
-      `Your answers point to ${SKIN_LABEL[skinType]} skin with ${sensitivity} sensitivity. ` +
-      (concerns.size ? `We'll focus on ${[...concerns].map((c) => TARGETS[c].toLowerCase()).join(", ")}. ` : "") +
-      `Your stylist will confirm this with a quick in-person skin check at your visit.`,
-    routine: { am, pm, weekly },
+    summary: summary.join(" "),
+    routine: { am, pm, hair: hairCare, nails: nailCare, weekly },
     tips,
   };
 }

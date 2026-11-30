@@ -3,14 +3,16 @@
 {
   "$schema": "node_modules/wrangler/config-schema.json",
   "name": "salon-booking",
-  "main": ".open-next/worker.js",
+  "main": "custom-worker.ts", // the website + the reminder timer below
   "compatibility_date": "2026-11-01",
   "compatibility_flags": ["nodejs_compat", "global_fetch_strictly_public"],
   "assets": {
     "directory": ".open-next/assets",
     "binding": "ASSETS"
   },
-  // The database is Supabase (PostgreSQL). Its connection string is the secret DATABASE_URL
+  // The database is PostgreSQL (e.g. Supabase or Neon). Its connection string is the secret DATABASE_URL
   // (Cloudflare → Workers & Pages → salon-booking → Settings → Variables and Secrets).
+  // Every 15 minutes: send SMS + WhatsApp reminders for appointments in the next 24 hours.
+  "triggers": { "crons": ["*/15 * * * *"] },
   "observability": { "enabled": true }
 }

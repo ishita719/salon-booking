@@ -32,8 +32,8 @@ function grab(source: CanvasImageSource, sw: number, sh: number, kind: ScanKind)
 }
 
 /** Camera scans for face, hair and hands. Everything stays on this device; results become suggested quiz answers. */
-export default function ScanStudio({ onContinue, onSkip }: { onContinue: (s: SuggestedAnswers, results: ScanResult[]) => void; onSkip: () => void }) {
-  const [kind, setKind] = useState<ScanKind>("face");
+export default function ScanStudio({ kinds, onContinue, onSkip, onBack }: { kinds: ScanKind[]; onContinue: (s: SuggestedAnswers, results: ScanResult[]) => void; onSkip: () => void; onBack: () => void }) {
+  const [kind, setKind] = useState<ScanKind>(kinds[0] ?? "face");
   const [results, setResults] = useState<Partial<Record<ScanKind, ScanResult & { preview: string }>>>({});
   const [live, setLive] = useState(false);
   const [camError, setCamError] = useState<string | null>(null);
@@ -118,19 +118,19 @@ export default function ScanStudio({ onContinue, onSkip }: { onContinue: (s: Sug
     }
   }
 
-  const done = Object.values(results).filter((r) => r?.ok) as ScanResult[];
+  const done = kinds.map((k) => results[k]).filter((r) => r?.ok) as ScanResult[];
 
   return (
     <div className="quiz" style={{ maxWidth: 760 }}>
       <div className="spread small muted">
-        <span>📷 Camera scan</span>
+        <span>📷 Step 2 · camera scan · <button className="linklike small" onClick={() => { stop(); onBack(); }}>← Change services</button></span>
         <button className="linklike small" onClick={() => { stop(); onSkip(); }}>Skip — answer questions instead</button>
       </div>
-      <h2 style={{ marginTop: 8 }}>Scan your face, hair and hands</h2>
-      <p className="muted" style={{ marginTop: 0 }}>Do one or all three. We&apos;ll suggest your answers and the best treatments and products. 🔒 Photos stay on this phone — they&apos;re analysed here and never uploaded or saved.</p>
+      <h2 style={{ marginTop: 8 }}>{kinds.length === 1 ? `Scan your ${KINDS.find((k) => k.kind === kinds[0])!.label.toLowerCase()}` : `Scan your ${kinds.map((k) => KINDS.find((x) => x.kind === k)!.label.toLowerCase()).join(" and ")}`}</h2>
+      <p className="muted" style={{ marginTop: 0 }}>{kinds.length > 1 ? "Do one or all of them. " : ""}We&apos;ll suggest your answers and the best treatments and products. 🔒 Photos stay on this phone — they&apos;re analysed here and never uploaded or saved.</p>
 
       <div className="scan-tabs" role="tablist" aria-label="What to scan">
-        {KINDS.map((k) => (
+        {KINDS.filter((k) => kinds.includes(k.kind)).map((k) => (
           <button key={k.kind} type="button" role="tab" aria-selected={kind === k.kind} className={`scan-tab ${kind === k.kind ? "on" : ""}`} onClick={() => setKind(k.kind)}>
             <span aria-hidden="true">{results[k.kind]?.ok ? "✅" : k.icon}</span>
             <strong>{k.label}</strong>
@@ -201,7 +201,7 @@ export default function ScanStudio({ onContinue, onSkip }: { onContinue: (s: Sug
       </div>
 
       <div className="spread" style={{ marginTop: 26 }}>
-        <span className="small muted">{done.length ? `${done.length} of 3 scanned` : "Scan at least one to continue, or skip."}</span>
+        <span className="small muted">{done.length ? `${done.length} of ${kinds.length} scanned` : "Scan at least one to continue, or skip."}</span>
         <button className="btn" disabled={!done.length} onClick={() => { stop(); onContinue(mergeSuggestions(done), done); }}>Continue — check my answers →</button>
       </div>
     </div>
