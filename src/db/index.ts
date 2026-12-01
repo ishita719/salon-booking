@@ -28,7 +28,7 @@ const g = globalThis as unknown as { __salonDb?: Db };
 
 export function getDb(): Db {
   const url = getEnv("DATABASE_URL");
-  if (!url) throw new Error("DATABASE_URL is missing. Add your PostgreSQL connection string to .env (see .env.example) — on Vercel, connect a Neon database under Storage.");
+  if (!url) throw new Error("DATABASE_URL is missing. Add your PostgreSQL connection string to .env (see .env.example) — on Vercel, add your Supabase connection strings under Settings → Environment Variables.");
   if (process.env.NODE_ENV !== "production") return (g.__salonDb ??= connect(url));
   let key: object | undefined;
   try {

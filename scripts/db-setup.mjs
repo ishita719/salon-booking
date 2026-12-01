@@ -6,11 +6,11 @@ import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import postgres from "postgres";
 
-// Setup changes tables, so it prefers the direct connection (Neon on Vercel adds DATABASE_URL_UNPOOLED).
+// Setup changes tables, so it prefers the direct connection (DATABASE_URL_UNPOOLED: Supabase's session pooler, or what Neon adds on Vercel).
 const url = process.env.DATABASE_URL_UNPOOLED || process.env.DATABASE_URL;
 if (!url) {
   console.error(process.env.VERCEL
-    ? "DATABASE_URL is missing. In Vercel: Storage → connect a Neon (PostgreSQL) database to this project, then redeploy."
+    ? "DATABASE_URL is missing. In Vercel: Settings → Environment Variables → add your Supabase connection strings (see README), then redeploy."
     : "DATABASE_URL is missing. Put your PostgreSQL connection string in .env first (see .env.example).");
   process.exit(1);
 }

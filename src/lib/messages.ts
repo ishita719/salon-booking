@@ -82,7 +82,7 @@ export const REMINDER_HOURS_BEFORE = 24;
 
 /**
  * Sends a reminder for every upcoming booking that starts within the next 24 hours and hasn't had one yet.
- * Runs every 15 minutes on Cloudflare, once a day on Vercel (5 pm Vancouver, covering all of tomorrow), and every
+ * Runs every 15 minutes on Vercel and Cloudflare (or once a day with allOfTomorrow, covering all of tomorrow), and every
  * 5 minutes while developing. Safe to run any time.
  */
 export async function sendDueReminders(db: DB, now: Date = new Date(), opts: { allOfTomorrow?: boolean } = {}): Promise<number> {

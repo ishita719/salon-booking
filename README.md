@@ -243,14 +243,20 @@ and a **reminder about 24 hours before** the visit (one per booking; a new one a
 ## Deploy on Vercel
 
 1. **vercel.com → Add New → Project →** import the GitHub repo `salon-booking` (framework: Next.js — detected automatically).
-2. **Storage → Create → Neon (Postgres)**, connect it to this project. This adds `DATABASE_URL` and `DATABASE_URL_UNPOOLED`.
+2. **Database (Supabase):** in your Supabase project click **Connect** and copy two connection strings into Vercel
+   (**Settings → Environment Variables**):
+   - `DATABASE_URL` — the **Transaction pooler** string (port 6543), used by the website
+   - `DATABASE_URL_UNPOOLED` — the **Session pooler** string (port 5432), used to create the tables during the build
+
+   (Any other hosted PostgreSQL works too, e.g. Neon from Vercel's Storage tab, which fills these in for you.)
 3. **Settings → Environment Variables** — add:
    - `AUTH_SECRET` — long random string (see `.env.example`)
    - `SETUP_CODE` — the code for creating the first owner account at `/team/setup`
-   - `CRON_SECRET` — long random string (turns on the daily reminder job)
+   - `CRON_SECRET` — long random string (turns on the reminder job)
    - optional: `RESEND_API_KEY`, `EMAIL_FROM`, `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET`, `TWILIO_*`
 4. **Deployments → Redeploy.** Each build first runs `scripts/db-setup.mjs`, which creates/updates the tables and adds the
    starter menu (safe to repeat). Then open `/team/setup` on the live site to create the owner account.
 
-Every push to `main` deploys automatically. Reminders: Vercel's free plan runs the job once a day (5 pm Vancouver) and texts
-everyone booked for the next day. The QR code automatically uses the live site's address.
+Every push to `main` deploys automatically. Reminders run every 15 minutes (needs a paid Vercel plan) and text each
+client about 24 hours before their visit. On the free plan, change the cron in `vercel.json` to `/api/cron/reminders?mode=daily`
+at `0 1 * * *` (5 pm Vancouver, texts everyone booked for tomorrow).
