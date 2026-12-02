@@ -257,6 +257,6 @@ and a **reminder about 24 hours before** the visit (one per booking; a new one a
 4. **Deployments → Redeploy.** Each build first runs `scripts/db-setup.mjs`, which creates/updates the tables and adds the
    starter menu (safe to repeat). Then open `/team/setup` on the live site to create the owner account.
 
-Every push to `main` deploys automatically. Reminders run every 15 minutes (needs a paid Vercel plan) and text each
-client about 24 hours before their visit. On the free plan, change the cron in `vercel.json` to `/api/cron/reminders?mode=daily`
-at `0 1 * * *` (5 pm Vancouver, texts everyone booked for tomorrow).
+Every push to `main` deploys automatically. Reminders run once a day at 5 pm Vancouver (Vercel free plan) and text
+everyone booked for the next day. On a paid Vercel plan you can change the cron in `vercel.json` to `/api/cron/reminders`
+at `*/15 * * * *` so each client is texted 24 hours before their visit.

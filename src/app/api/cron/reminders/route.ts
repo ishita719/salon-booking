@@ -6,10 +6,9 @@ import { sendDueReminders } from "@/lib/messages";
 import { codesMatch } from "@/lib/password";
 
 // Sends the day-before SMS + WhatsApp reminders. Protected by CRON_SECRET so nobody else can trigger it.
-//   Vercel Cron:     GET every 15 minutes (vercel.json, needs a paid Vercel plan).
+//   Vercel Cron:     GET ?mode=daily once a day at 5 pm Vancouver (vercel.json, free plan) — texts everyone booked for tomorrow.
+//                    On a paid plan, use "*/15 * * * *" without ?mode=daily for reminders 24 hours ahead.
 //   Cloudflare Cron: POST every 15 minutes (custom-worker.ts).
-// Either way each client gets one reminder about 24 hours before their visit.
-// On Vercel's free plan, call GET with ?mode=daily once a day instead: it then texts everyone booked for tomorrow.
 async function authorized(req: Request) {
   const secret = getEnv("CRON_SECRET");
   const given = (req.headers.get("authorization") ?? "").replace(/^Bearer\s+/i, "");
